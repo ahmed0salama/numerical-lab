@@ -291,28 +291,37 @@ class Keypad extends StatelessWidget {
 
   static const _keys = {
     'x': 'x', 'x²': '^2', 'xⁿ': '^', 'a/b': '/', '√': 'sqrt()', 'sin': 'sin()', 'cos': 'cos()',
-    'tan': 'tan()', 'ln': 'ln()', 'log': 'log()', 'eˣ': 'e^', 'π': 'pi', '( )': '()',
+    'tan': 'tan()', 'cot': 'cot()', 'ln': 'ln()', 'log': 'log()', 'eˣ': 'e^', 'π': 'pi', '( )': '()',
   };
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
+    final buttons = [
+      for (final key in _keys.entries)
+        TextButton(
+          style: TextButton.styleFrom(
+              minimumSize: const Size(48, 44),
+              backgroundColor: t.canvas,
+              foregroundColor: t.ink,
+              shape: const StadiumBorder()),
+          onPressed: () => ActiveSlot.insert(key.value),
+          child: Text(key.key),
+        ),
+    ];
+    final phone = MediaQuery.sizeOf(context).width <= 734;
     return TextFieldTapRegion(
       child: Focus(
         canRequestFocus: false,
         descendantsAreFocusable: false,
-        child: Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-          for (final key in _keys.entries)
-            TextButton(
-              style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 44),
-                  backgroundColor: t.canvas,
-                  foregroundColor: t.ink,
-                  shape: const StadiumBorder()),
-              onPressed: () => ActiveSlot.insert(key.value),
-              child: Text(key.key),
-            ),
-        ]),
+        child: phone
+            ? SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final b in buttons) Padding(padding: const EdgeInsets.only(right: 6), child: b),
+                ]),
+              )
+            : Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: buttons),
       ),
     );
   }

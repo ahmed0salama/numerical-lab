@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'methods.dart';
 import 'theme.dart';
 
@@ -14,7 +15,7 @@ class Card18 extends StatelessWidget {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width <= 734 ? 16 : 24),
       decoration: BoxDecoration(color: t.card, borderRadius: BorderRadius.circular(18)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (title != null) ...[
@@ -27,9 +28,88 @@ class Card18 extends StatelessWidget {
   }
 }
 
+/// A TeX line that scrolls sideways instead of overflowing.
+class TexLine extends StatelessWidget {
+  const TexLine(this.tex, {super.key, this.size = 17, this.boxed = false, this.mark = false});
+  final String tex;
+  final double size;
+  final bool boxed, mark;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    Widget view = Math.tex(tex,
+        mathStyle: MathStyle.display,
+        textStyle: TextStyle(fontSize: size, color: t.ink),
+        onErrorFallback: (_) => Text(tex, style: body(t.ink, size: size)));
+    if (boxed || mark) {
+      view = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: mark ? Tokens.accent.withAlpha(30) : null,
+          borderRadius: BorderRadius.circular(8),
+          border: boxed ? Border.all(color: Tokens.accent, width: 1.5) : null,
+        ),
+        child: view,
+      );
+    }
+    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: view);
+  }
+}
+
 class Results extends StatelessWidget {
   const Results(this.solution, {super.key});
   final Solution solution;
+
+  Widget _block(Block block, Tokens t) {
+    switch (block) {
+      case Heading():
+        return Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 4),
+          child: Text(block.text, style: body(t.ink, weight: FontWeight.w600)),
+        );
+      case Note():
+        return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(block.text, style: body(t.ink)));
+      case Eq():
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Center(child: TexLine(block.tex, boxed: block.boxed, mark: block.mark)),
+        );
+      case Tbl():
+        return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Center(child: _table(block, t)));
+    }
+  }
+
+  Widget _table(Tbl table, Tokens t) {
+    Widget cell(Cell c) {
+      final color = c.sign < 0 ? const Color(0xFFFFF200) : const Color(0xFFFF4DFF);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Math.tex(c.tex, textStyle: TextStyle(fontSize: 14, color: t.ink)),
+          if (c.sign != 0)
+            Container(
+              color: color,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(c.sign < 0 ? '(−ve)' : '(+ve)', style: body(Colors.black, size: 12)),
+            ),
+        ]),
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        border: TableBorder.all(color: t.hairline),
+        children: [
+          TableRow(children: [for (final h in table.headers) cell(Cell(h))]),
+          for (final r in table.rows) TableRow(children: [for (final c in r) cell(c)]),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +118,7 @@ class Results extends StatelessWidget {
     return Column(children: [
       Card18(
         child: Column(children: [
-          SelectableText(s.answer, textAlign: TextAlign.center, style: body(t.ink, size: 28, weight: FontWeight.w600)),
+          Center(child: TexLine(s.answer, size: 22)),
           if (s.warning != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -46,32 +126,17 @@ class Results extends StatelessWidget {
             ),
         ]),
       ),
+      Card18(
+        title: 'Solution',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final block in s.blocks) _block(block, t),
+        ]),
+      ),
       if (s.plot != null)
         Card18(
           title: 'Graph',
           child: SizedBox(height: 260, child: CustomPaint(painter: _PlotPainter(s.plot!, t))),
         ),
-      Card18(
-        title: 'Worked steps',
-        child: SelectionArea(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final step in s.steps)
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(step, style: body(t.ink))),
-          ]),
-        ),
-      ),
-      Card18(
-        title: 'Table',
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columns: [for (final h in s.headers) DataColumn(label: Text(h, style: body(t.secondary, size: 14)))],
-            rows: [
-              for (final r in s.rows) DataRow(cells: [for (final c in r) DataCell(Text(c, style: body(t.ink, size: 14)))])
-            ],
-          ),
-        ),
-      ),
     ]);
   }
 }

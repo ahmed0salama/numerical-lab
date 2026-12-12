@@ -58,6 +58,43 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Phones: one button that opens a grouped list of all methods.
+  Widget picker(Tokens t) => Material(
+        color: t.card,
+        borderRadius: BorderRadius.circular(12),
+        child: ListTile(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          title: Text(method.name, style: body(t.ink, weight: FontWeight.w600)),
+          subtitle: Text(method.category, style: body(t.secondary, size: 14)),
+          trailing: Icon(Icons.expand_more, color: t.link),
+          onTap: () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            showDragHandle: true,
+            backgroundColor: t.card,
+            builder: (sheet) => ListView(shrinkWrap: true, children: [
+              for (var i = 0; i < methods.length; i++) ...[
+                if (i == 0 || methods[i].category != methods[i - 1].category)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(methods[i].category, style: body(t.secondary, size: 14)),
+                  ),
+                ListTile(
+                  dense: true,
+                  title: Text(methods[i].name, style: body(t.ink)),
+                  trailing: methods[i] == method ? const Icon(Icons.check, color: Tokens.accent) : null,
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    select(methods[i]);
+                  },
+                ),
+              ],
+            ]),
+          ),
+        ),
+      );
+
   Widget pills<T>(List<T> items, T selected, String Function(T) label, ValueChanged<T> onTap) => Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -85,21 +122,21 @@ class _HomePageState extends State<HomePage> {
         title: Text('Numerical Lab', style: body(t.ink, size: 14, weight: FontWeight.w600)),
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: phone ? 32 : 48),
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: phone ? 16 : 32),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 980),
             child: Column(children: [
-              Text('Solve it the way you write it.',
-                  textAlign: TextAlign.center,
-                  style: body(t.ink, size: phone ? 28 : 40, weight: FontWeight.w600).copyWith(height: 1.1)),
-              const SizedBox(height: 24),
-              pills<String>(categories, method.category, (c) => c,
-                  (c) => select(methods.firstWhere((m) => m.category == c))),
-              const SizedBox(height: 16),
-              pills<Method>(methods.where((m) => m.category == method.category).toList(), method,
-                  (m) => m.name, select),
-              const SizedBox(height: 24),
+              if (phone)
+                picker(t)
+              else ...[
+                pills<String>(categories, method.category, (c) => c,
+                    (c) => select(methods.firstWhere((m) => m.category == c))),
+                const SizedBox(height: 16),
+                pills<Method>(methods.where((m) => m.category == method.category).toList(), method,
+                    (m) => m.name, select),
+              ],
+              SizedBox(height: phone ? 16 : 24),
               Card18(
                 child: Column(children: [
                   MathBlock(

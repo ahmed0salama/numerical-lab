@@ -72,6 +72,7 @@ final Map<String, double Function(double)> _functions = {
   'sinh': (v) => (math.exp(v) - math.exp(-v)) / 2,
   'cosh': (v) => (math.exp(v) + math.exp(-v)) / 2,
   'tanh': (v) => (math.exp(2 * v) - 1) / (math.exp(2 * v) + 1),
+  'cot': (v) => math.cos(v) / math.sin(v),
   'exp': math.exp,
   'ln': math.log,
   'log': (v) => math.log(v) / math.ln10,
@@ -98,7 +99,7 @@ class _Parser {
 
   static const _names = [
     'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'sqrt', 'sin', 'cos',
-    'tan', 'exp', 'abs', 'log', 'ln', 'pi', 'x', 'e',
+    'tan', 'cot', 'exp', 'abs', 'log', 'ln', 'pi', 'x', 'e',
   ];
 
   static List<String> _tokenize(String s) {
@@ -207,4 +208,35 @@ class _Parser {
     i++;
     return e;
   }
+}
+
+/// The expression as TeX. With [at], x is replaced by that number.
+String toTex(Expr e, [String? at]) {
+  Expr bare(Expr v) => v is Group ? v.child : v;
+  String go(Expr v) => toTex(v, at);
+  return switch (e) {
+    Num() => e.label == 'π' ? r'\pi' : e.label,
+    VarX() => at == null ? 'x' : '($at)',
+    Neg() => '-${go(e.child)}',
+    Group() => e.child is VarX && at != null ? go(e.child) : '\\left(${go(e.child)}\\right)',
+    Call() => () {
+        final a = bare(e.arg);
+        final inner = a is VarX && at != null ? at : go(a);
+        return switch (e.name) {
+          'sqrt' => '\\sqrt{$inner}',
+          'abs' => '\\left|$inner\\right|',
+          'exp' => 'e^{$inner}',
+          'asin' => '\\sin^{-1}\\left($inner\\right)',
+          'acos' => '\\cos^{-1}\\left($inner\\right)',
+          'atan' => '\\tan^{-1}\\left($inner\\right)',
+          _ => '\\${e.name}\\left($inner\\right)',
+        };
+      }(),
+    Bin() => switch (e.op) {
+        '/' => '\\frac{${go(bare(e.left))}}{${go(bare(e.right))}}',
+        '^' => '{${go(e.left)}}^{${go(bare(e.right))}}',
+        '*' => '${go(e.left)}${e.right is Num || at != null ? r' \cdot ' : r'\,'}${go(e.right)}',
+        _ => '${go(e.left)} ${e.op} ${go(e.right)}',
+      },
+  };
 }
