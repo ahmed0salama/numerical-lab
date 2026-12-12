@@ -1,67 +1,31 @@
-name: Build Numerical Lab
-
-on:
-  push:
-  workflow_dispatch:
-
+name: build
+on: [push, workflow_dispatch]
 jobs:
   build:
     strategy:
-      fail-fast: false          # one platform failing must not cancel the other
+      fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            platforms: android,web
-            build: flutter build apk --release
-            artifact_name: numerical-lab-android
-            artifact_path: build/app/outputs/flutter-apk/app-release.apk
-          - os: windows-latest
-            platforms: windows
-            build: flutter build windows --release
-            artifact_name: numerical-lab-windows
-            artifact_path: build/windows/x64/runner/Release
-
+          - { os: ubuntu-latest, platforms: "android,web", cmd: "flutter build apk --release", out: "build/app/outputs/flutter-apk/app-release.apk", name: android }
+          - { os: windows-latest, platforms: "windows", cmd: "flutter build windows --release", out: "build/windows/x64/runner/Release", name: windows }
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      # FIX for Windows exit code 127: Git Bash on the runner has no `unzip`,
-      # and flutter-action's setup.sh needs it.
-      - name: Install unzip (Windows)
+        with: { distribution: temurin, java-version: "17" }
+      # flutter-action unpacks the Windows SDK with unzip, which the runner sometimes lacks (exit code 127)
+      - name: Make sure unzip exists (Windows)
         if: runner.os == 'Windows'
-        shell: powershell
-        run: choco install unzip -y
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: false
-
-      - name: Generate platform folders
         shell: bash
-        run: flutter create --platforms=${{ matrix.platforms }} --project-name numerical_lab .
-
-      - name: Get packages
-        run: flutter pub get
-
-      # Tests no longer block the build. Failures still show as red marks and
-      # in the log, but the APK/EXE is produced anyway. Remove
-      # `continue-on-error` once the tests pass.
+        run: command -v unzip || choco install unzip -y
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter create --platforms=${{ matrix.platforms }} --project-name numerical_lab .
+      - run: flutter pub get
+      # Tests report problems but never stop the APK / Windows build from being produced.
       - name: Run tests
         run: flutter test
         continue-on-error: true
-
-      - name: Build
-        run: ${{ matrix.build }}
-
-      - name: Upload build
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.artifact_path }}
+      - run: ${{ matrix.cmd }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.out }}" }
