@@ -35,17 +35,31 @@ class _SlotState extends State<Slot> {
   late final controller = TextEditingController(text: widget.value);
   final focus = FocusNode();
   bool editing = false;
+  bool _hadFocus = false;
 
   @override
   void initState() {
     super.initState();
+    // Leave edit mode only when focus is really lost. FocusNode also notifies
+    // when it is merely attached, which used to cancel the first tap.
     focus.addListener(() {
       if (focus.hasFocus) {
+        _hadFocus = true;
         ActiveSlot.controller = controller;
         ActiveSlot.onChanged = widget.onChanged;
-      } else if (mounted) {
-        setState(() => editing = false);
+      } else if (_hadFocus) {
+        _hadFocus = false;
+        if (mounted) setState(() => editing = false);
       }
+    });
+  }
+
+  /// One tap: show the text field and give it focus once it is built.
+  void _startEditing() {
+    controller.selection = TextSelection.collapsed(offset: controller.text.length);
+    setState(() => editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && editing) focus.requestFocus();
     });
   }
 
@@ -77,12 +91,13 @@ class _SlotState extends State<Slot> {
           child: TextField(
             controller: controller,
             focusNode: focus,
-            autofocus: true,
             autocorrect: false,
             enableSuggestions: false,
             textAlign: TextAlign.center,
             style: style,
             decoration: InputDecoration(border: InputBorder.none, isDense: true, hintText: widget.hint),
+            // Tapping another blank must not shift the layout under the finger.
+            onTapOutside: (_) {},
             onChanged: widget.onChanged,
           ),
         ),
@@ -104,7 +119,7 @@ class _SlotState extends State<Slot> {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => setState(() => editing = true),
+        onTap: _startEditing,
         child: Container(
           decoration: box,
           constraints: constraints,
@@ -136,6 +151,8 @@ class MathView extends StatelessWidget {
         return text(e.label);
       case VarX():
         return Text('x', style: s.copyWith(fontStyle: FontStyle.italic));
+      case VarY():
+        return Text('y', style: s.copyWith(fontStyle: FontStyle.italic));
       case Neg():
         return row([text('−'), _build(e.child, s)]);
       case Group():
@@ -290,7 +307,7 @@ class Keypad extends StatelessWidget {
   const Keypad({super.key});
 
   static const _keys = {
-    'x': 'x', 'x²': '^2', 'xⁿ': '^', 'a/b': '/', '√': 'sqrt()', 'sin': 'sin()', 'cos': 'cos()',
+    'x': 'x', 'y': 'y', 'x²': '^2', 'xⁿ': '^', 'a/b': '/', '√': 'sqrt()', 'sin': 'sin()', 'cos': 'cos()',
     'tan': 'tan()', 'cot': 'cot()', 'ln': 'ln()', 'log': 'log()', 'eˣ': 'e^', 'π': 'pi', '( )': '()',
   };
 

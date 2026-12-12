@@ -32,3 +32,12 @@ Dr. Abdelrahman Reyad. Demo + discussion: Wed 16 Dec 2026. Ask him when unsure. 
 ## Files
 lib/methods.dart (templates, solvers, step blocks, method list), lib/expression.dart (parser, TeX),
 lib/math_block.dart, lib/results.dart, lib/main.dart, lib/theme.dart, test/widget_test.dart
+
+## v3 (latest zip)
+- Done: one-tap editing (Slot focus fix), ODE category (Euler 1st, Euler 2nd, Runge-Kutta 4) in the
+  instructor's style, curve fitting starts at order 1, Σ-row overflow fixed (FittedBox + {=}),
+  DD test expectation corrected to 1.140625, build.yml (unzip step, tests non-blocking).
+- Board error: Euler 2nd order y(0.2) is 0.82 (instructor wrote 0.78). Ask him.
+- Unverified: nothing here was compiled (no Flutter SDK in the workspace). CI is the check.
+  If CI fails, send the failing step's log.
+- Still open: ONE topic per team guideline; curve-fitting model sheet.

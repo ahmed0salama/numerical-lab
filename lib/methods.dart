@@ -47,10 +47,12 @@ class Inputs {
 
   String _raw(String key) => (values[key] ?? '').trim();
 
-  Expr expr(String key, String label) {
+  Expr expr(String key, String label, {bool y = false}) {
     if (_raw(key).isEmpty) throw MathError('Fill in $label.');
     try {
-      return parseExpr(_raw(key));
+      final parsed = parseExpr(_raw(key));
+      if (parsed.usesY && !y) throw MathError('$label can only use x.');
+      return parsed;
     } on FormatException catch (e) {
       throw MathError('$label: ${e.message}.');
     }
@@ -84,7 +86,7 @@ double parseNumber(String raw, String label) {
   if (v == null) {
     try {
       final e = parseExpr(s);
-      if (e.usesX) throw MathError('$label must be a number, without x.');
+      if (e.usesX || e.usesY) throw MathError('$label must be a number, without x or y.');
       v = e.eval(0);
     } on FormatException catch (e) {
       throw MathError('$label: ${e.message}.');
@@ -577,6 +579,216 @@ Solution _secant(Inputs input) {
   );
 }
 
+// ---------- Differential equations (initial value problems) ----------
+
+typedef _Ode = ({Expr f, double x0, double y0, double h, int n});
+
+double _f2(Expr e, double x, double y) {
+  final v = e.eval(x, y);
+  if (!v.isFinite) throw MathError('f(x, y) is undefined at x = ${fmt(x)}, y = ${fmt(y)}.');
+  return v;
+}
+
+void _checkGrowth(double y) {
+  if (y.abs() > 1e12) throw MathError('The solution grows without bound. Try a smaller h.');
+}
+
+_Ode _odeInputs(Inputs input) {
+  final f = input.expr('f', 'f(x, y)', y: true);
+  final x0 = input.number('x0', 'x₀'), y0 = input.number('y0', 'y₀');
+  final h = input.number('h', 'h'), target = input.number('xt', 'x');
+  if (h <= 0) throw MathError('h must be greater than 0.');
+  if (target <= x0) throw MathError('x must be greater than x₀.');
+  final steps = (target - x0) / h;
+  final n = steps.round();
+  if ((steps - n).abs() > 1e-9) {
+    throw MathError('x − x₀ must be a whole number of steps of h. Here it is ${fmt(steps)} steps.');
+  }
+  if (n > 40) throw MathError('Use at most 40 steps. Increase h.');
+  return (f: f, x0: x0, y0: y0, h: h, n: n);
+}
+
+List<Block> _odeGiven(_Ode p) => [
+      Heading('Given data'),
+      Eq("y' = f(x, y) = ${toTex(p.f)}"),
+      Eq('x_0 = ${fmt(p.x0)}, \\quad y_0 = ${fmt(p.y0)}, \\quad h = ${fmt(p.h)}'),
+    ];
+
+Plot _odePlot(List<double> xs, List<double> ys) {
+  double line(double x) {
+    for (var i = 0; i + 1 < xs.length; i++) {
+      if (x <= xs[i + 1] || i + 2 == xs.length) {
+        final t = (x - xs[i]) / (xs[i + 1] - xs[i]);
+        return ys[i] + t * (ys[i + 1] - ys[i]);
+      }
+    }
+    return ys.last;
+  }
+
+  return Plot(line, xs.first, xs.last, points: [for (var i = 0; i < xs.length; i++) (xs[i], ys[i])]);
+}
+
+Solution _euler1(Inputs input) {
+  final p = _odeInputs(input);
+  final xs = [for (var i = 0; i <= p.n; i++) p.x0 + i * p.h];
+  final ys = <double>[p.y0];
+  for (var i = 0; i < p.n; i++) {
+    final next = ys[i] + p.h * _f2(p.f, xs[i], ys[i]);
+    _checkGrowth(next);
+    ys.add(next);
+  }
+  final h = fmt(p.h);
+  final blocks = <Block>[
+    ..._odeGiven(p),
+    Heading('Rule'),
+    Eq(r'y_{n+1} = y_n + h\,f(x_n, y_n)'),
+    Tbl(['n', 'x_n', 'y_n', 'y_{n+1}'], [
+      for (var i = 0; i < p.n; i++) _cells(['$i', fmt(xs[i]), d6(ys[i]), d6(ys[i + 1])])
+    ]),
+  ];
+  for (var i = 0; i < p.n; i++) {
+    blocks.addAll([
+      Heading('Step ${i + 1}: x = ${fmt(xs[i + 1])}'),
+      Eq('y_{${i + 1}} = y_{$i} + ($h)\\left[${toTex(p.f, 'x_{$i}', 'y_{$i}', false)}\\right]'),
+      Eq('\\quad = ${par(ys[i], fmt)} + ($h)\\left[${toTex(p.f, fmt(xs[i]), fmt(ys[i]))}\\right]'),
+      Eq('y_{${i + 1}}^{(${fmt(xs[i + 1])})} = ${d6(ys[i + 1])}', mark: true),
+    ]);
+  }
+  blocks.add(Eq('y(${fmt(xs.last)}) \\approx ${d6(ys.last)}', boxed: true));
+  return Solution(
+    answer: 'y(${fmt(xs.last)}) \\approx ${d6(ys.last)}',
+    value: ys.last,
+    blocks: blocks,
+    plot: _odePlot(xs, ys),
+  );
+}
+
+({Expr fx, Expr fy, Expr total}) _derive(Expr f) {
+  try {
+    return totalDerivative(f);
+  } on FormatException catch (e) {
+    throw MathError('Euler 2nd order needs f′(x, y): ${e.message}. Use powers, sin, cos, tan, exp, ln, sqrt.');
+  }
+}
+
+/// f' written the way the instructor does: 2x − y' before y' is replaced by f.
+String _yPrimeTex(Expr fx, Expr fy) {
+  var tex = _isZero(fx) ? '' : toTex(fx);
+  if (!_isZero(fy)) {
+    final one = fy is Num && fy.value == 1, minusOne = fy is Num && fy.value == -1;
+    final coefficient = one || minusOne ? '' : '${toTex(fy)}\\,';
+    final sign = minusOne ? '-' : (tex.isEmpty ? '' : '+');
+    tex = tex.isEmpty ? "$sign$coefficient y'" : "$tex $sign $coefficient y'";
+  }
+  return tex.isEmpty ? '0' : tex;
+}
+
+bool _isZero(Expr e) => e is Num && e.value == 0;
+
+Solution _euler2(Inputs input) {
+  final p = _odeInputs(input);
+  final d = _derive(p.f);
+  final xs = [for (var i = 0; i <= p.n; i++) p.x0 + i * p.h];
+  final ys = <double>[p.y0];
+  for (var i = 0; i < p.n; i++) {
+    final f = _f2(p.f, xs[i], ys[i]);
+    final fp = _f2(d.total, xs[i], ys[i]);
+    final next = ys[i] + p.h * f + p.h * p.h / 2 * fp;
+    _checkGrowth(next);
+    ys.add(next);
+  }
+  final h = fmt(p.h);
+  final primeSteps = _yPrimeTex(d.fx, d.fy);
+  final primeFinal = toTex(d.total);
+  final blocks = <Block>[
+    ..._odeGiven(p),
+    Heading('Rule'),
+    Eq(r"y_{n+1} = y_n + h\,f(x_n, y_n) + \frac{h^2}{2}\,f'(x_n, y_n)"),
+    Heading("Derivative f'(x, y)"),
+    Eq("f'(x, y) = $primeSteps"),
+    if (primeSteps != primeFinal) Eq("f'(x, y) = $primeFinal", boxed: true),
+    Tbl(['n', 'x_n', 'y_n', 'y_{n+1}'], [
+      for (var i = 0; i < p.n; i++) _cells(['$i', fmt(xs[i]), d6(ys[i]), d6(ys[i + 1])])
+    ]),
+  ];
+  for (var i = 0; i < p.n; i++) {
+    final symbolic = '${toTex(p.f, 'x_{$i}', 'y_{$i}', false)}';
+    final symbolicPrime = toTex(d.total, 'x_{$i}', 'y_{$i}', false);
+    blocks.addAll([
+      Heading('Step ${i + 1}: x = ${fmt(xs[i + 1])}'),
+      Eq('y_{${i + 1}} = y_{$i} + h\\left[$symbolic\\right] + \\frac{h^{2}}{2}\\left[$symbolicPrime\\right]'),
+      Eq('\\quad = ${par(ys[i], fmt)} + ($h)\\left[${toTex(p.f, fmt(xs[i]), fmt(ys[i]))}\\right]'
+          ' + \\frac{($h)^{2}}{2}\\left[${toTex(d.total, fmt(xs[i]), fmt(ys[i]))}\\right]'),
+      Eq('y_{${i + 1}}^{(${fmt(xs[i + 1])})} = ${d6(ys[i + 1])}', mark: true),
+    ]);
+  }
+  blocks.add(Eq('y(${fmt(xs.last)}) \\approx ${d6(ys.last)}', boxed: true));
+  return Solution(
+    answer: 'y(${fmt(xs.last)}) \\approx ${d6(ys.last)}',
+    value: ys.last,
+    blocks: blocks,
+    plot: _odePlot(xs, ys),
+  );
+}
+
+Solution _rungeKutta(Inputs input) {
+  final p = _odeInputs(input);
+  final h = p.h;
+  final xs = [for (var i = 0; i <= p.n; i++) p.x0 + i * h];
+  final ys = <double>[p.y0];
+  final ks = <List<double>>[];
+  for (var i = 0; i < p.n; i++) {
+    final x = xs[i], y = ys[i];
+    final k1 = h * _f2(p.f, x, y);
+    final k2 = h * _f2(p.f, x + h / 2, y + k1 / 2);
+    final k3 = h * _f2(p.f, x + h / 2, y + k2 / 2);
+    final k4 = h * _f2(p.f, x + h, y + k3);
+    final next = y + (k1 + 2 * k2 + 2 * k3 + k4) / 6;
+    _checkGrowth(next);
+    ks.add([k1, k2, k3, k4]);
+    ys.add(next);
+  }
+  final hs = fmt(h);
+  final blocks = <Block>[
+    ..._odeGiven(p),
+    Heading('Rule'),
+    Eq(r'y_{n+1} = y_n + \frac{1}{6}\left(k_1 + 2k_2 + 2k_3 + k_4\right)'),
+    Eq(r'k_1 = h\,f(x_n, y_n)'),
+    Eq(r'k_2 = h\,f\left(x_n + \frac{h}{2},\ y_n + \frac{k_1}{2}\right)'),
+    Eq(r'k_3 = h\,f\left(x_n + \frac{h}{2},\ y_n + \frac{k_2}{2}\right)'),
+    Eq(r'k_4 = h\,f\left(x_n + h,\ y_n + k_3\right)'),
+    Tbl(['n', 'x_n', 'y_n', 'k_1', 'k_2', 'k_3', 'k_4', 'y_{n+1}'], [
+      for (var i = 0; i < p.n; i++)
+        _cells(['$i', fmt(xs[i]), d6(ys[i]), ...ks[i].map(d6), d6(ys[i + 1])])
+    ]),
+  ];
+  for (var i = 0; i < p.n; i++) {
+    final x = fmt(xs[i]), y = fmt(ys[i]);
+    final k = ks[i];
+    String line(String name, String symbols, String xArg, String yArg, double value) =>
+        '$name = h\\,f($symbols) = ($hs)\\left[${toTex(p.f, xArg, yArg)}\\right] = ${d6(value)}';
+    blocks.addAll([
+      Heading('Step ${i + 1}: x = $x, y = $y'),
+      Eq(line('k_1', 'x_{$i}, y_{$i}', x, y, k[0])),
+      Eq(line('k_2', 'x_{$i} + \\frac{h}{2},\\ y_{$i} + \\frac{k_1}{2}', '$x + \\frac{$hs}{2}',
+          '$y + \\frac{${par(k[0], fmt)}}{2}', k[1])),
+      Eq(line('k_3', 'x_{$i} + \\frac{h}{2},\\ y_{$i} + \\frac{k_2}{2}', '$x + \\frac{$hs}{2}',
+          '$y + \\frac{${par(k[1], fmt)}}{2}', k[2])),
+      Eq(line('k_4', 'x_{$i} + h,\\ y_{$i} + k_3', '$x + $hs', '$y + ${par(k[2], fmt)}', k[3])),
+      Eq('y_{${i + 1}} = y_{$i} + \\frac{1}{6}\\left[k_1 + 2k_2 + 2k_3 + k_4\\right]'
+          ' = ${par(ys[i], fmt)} + \\frac{1}{6}\\left[${par(k[0], fmt)} + 2${par(k[1], fmt)} + 2${par(k[2], fmt)} + ${par(k[3], fmt)}\\right]'),
+      Eq('y_{${i + 1}}^{(${fmt(xs[i + 1])})} = ${d6(ys[i + 1])}', mark: true),
+    ]);
+  }
+  blocks.add(Eq('y(${fmt(xs.last)}) \\approx ${d6(ys.last)}', boxed: true));
+  return Solution(
+    answer: 'y(${fmt(xs.last)}) \\approx ${d6(ys.last)}',
+    value: ys.last,
+    blocks: blocks,
+    plot: _odePlot(xs, ys),
+  );
+}
+
 // ---------- Curve fitting (least squares, polynomial) ----------
 
 List<double> _solveLinear(List<List<double>> m) {
@@ -647,10 +859,10 @@ Solution _fit(Inputs input) {
             for (final k in yPowers) fmt(math.pow(e.$1, k).toDouble() * e.$2),
           ]),
         _cells([
-          '\\Sigma = ${fmt(xSum(1))}',
-          '\\Sigma = ${fmt(data.fold(0.0, (s, e) => s + e.$2))}',
-          for (final k in xPowers) '\\Sigma = ${fmt(xSum(k))}',
-          for (final k in yPowers) '\\Sigma = ${fmt(xySum(k))}',
+          '\\Sigma\\;{=}\\;${fmt(xSum(1))}',
+          '\\Sigma\\;{=}\\;${fmt(data.fold(0.0, (s, e) => s + e.$2))}',
+          for (final k in xPowers) '\\Sigma\\;{=}\\;${fmt(xSum(k))}',
+          for (final k in yPowers) '\\Sigma\\;{=}\\;${fmt(xySum(k))}',
         ]),
       ]),
       Heading('Normal equations'),
@@ -676,6 +888,12 @@ const _stop = <TNode>[
   TRow([TText('or iterations n ='), TSlot('count', 'optional')]),
 ];
 const _fx = TRow([TSlot('f', 'f(x)', math: true), TText('= 0')]);
+const _ode = <TNode>[
+  TRow([TText('y′ ='), TSlot('f', 'f(x, y)', math: true)]),
+  TRow([TText('y('), TSlot('x0', 'x₀', math: true), TText(') ='), TSlot('y0', 'y₀', math: true)]),
+  TRow([TText('h ='), TSlot('h', 'h', math: true)]),
+  TRow([TText('y('), TSlot('xt', 'x', math: true), TText(') = ?')]),
+];
 
 const _integralDefaults = {'f': '1/(1+x^2)', 'a': '0', 'b': '1', 'n': '6'};
 const _sample = [['1', '1'], ['2', '4'], ['4', '16']];
@@ -704,7 +922,13 @@ final List<Method> methods = [
   Method(category: 'Nonlinear', name: 'Secant', solve: _secant,
       template: const [_fx, TRow([TText('x₀ ='), TSlot('x0', 'x₀', math: true), TText('x₁ ='), TSlot('x1', 'x₁', math: true)]), ..._stop],
       defaults: const {'f': 'x+ln(x)-2', 'x0': '1', 'x1': '2', 'eps': '10^-3'}),
+  Method(category: 'ODE', name: 'Euler 1st order', solve: _euler1, template: _ode,
+      defaults: const {'f': 'x^2-y', 'x0': '0', 'y0': '1', 'h': '0.2', 'xt': '0.6'}),
+  Method(category: 'ODE', name: 'Euler 2nd order', solve: _euler2, template: _ode,
+      defaults: const {'f': 'x^2-y', 'x0': '0', 'y0': '1', 'h': '0.2', 'xt': '0.6'}),
+  Method(category: 'ODE', name: 'Runge-Kutta 4', solve: _rungeKutta, template: _ode,
+      defaults: const {'f': 'x^2-y', 'x0': '0', 'y0': '1', 'h': '0.2', 'xt': '0.4'}),
   Method(category: 'Curve fitting', name: 'Polynomial', solve: _fit,
       template: const [TPoints(), TRow([TText('polynomial order ='), TSlot('order', '1')])],
-      defaults: const {'order': '2'}, points: _fitSample),
+      defaults: const {'order': '1'}, points: _fitSample),
 ];

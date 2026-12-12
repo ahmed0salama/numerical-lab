@@ -86,7 +86,9 @@ class Results extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Math.tex(c.tex, textStyle: TextStyle(fontSize: 14, color: t.ink)),
+          // flutter_math under-reports its width (e.g. around =), so let it shrink a hair
+          // instead of throwing an overflow.
+          FittedBox(fit: BoxFit.scaleDown, child: Math.tex(c.tex, textStyle: TextStyle(fontSize: 14, color: t.ink))),
           if (c.sign != 0)
             Container(
               color: color,

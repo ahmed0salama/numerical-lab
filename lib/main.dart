@@ -121,7 +121,10 @@ class _HomePageState extends State<HomePage> {
         scrolledUnderElevation: 0,
         title: Text('Numerical Lab', style: body(t.ink, size: 14, weight: FontWeight.w600)),
       ),
-      body: SingleChildScrollView(
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(horizontal: 16, vertical: phone ? 16 : 32),
         child: Center(
           child: ConstrainedBox(
@@ -175,6 +178,7 @@ class _HomePageState extends State<HomePage> {
               if (solution != null) Results(solution!),
             ]),
           ),
+        ),
         ),
       ),
     );
